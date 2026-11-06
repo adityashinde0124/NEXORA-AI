@@ -98,8 +98,10 @@ export const api = {
     personality = 'general',
     message,
     attachments = [],
+    enableWebSearch = false,
     signal,
     onMeta,
+    onSearchStatus,
     onChunk,
     onDone,
     onError,
@@ -113,6 +115,7 @@ export const api = {
           personality,
           message,
           attachments,
+          enableWebSearch,
         }),
         signal,
       });
@@ -143,6 +146,8 @@ export const api = {
               const parsed = JSON.parse(dataStr);
               if (parsed.type === 'meta' && onMeta) {
                 onMeta(parsed);
+              } else if (parsed.type === 'search_status' && onSearchStatus) {
+                onSearchStatus(parsed);
               } else if (parsed.type === 'chunk' && onChunk) {
                 onChunk(parsed.text);
               } else if (parsed.type === 'done' && onDone) {

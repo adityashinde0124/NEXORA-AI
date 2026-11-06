@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { CodeBlock } from './CodeBlock.jsx';
+import { AudioWave } from '../Common/AudioWave.jsx';
 import { useChat } from '../../context/ChatContext.jsx';
+import { useVoice } from '../../context/VoiceContext.jsx';
 import { copyToClipboard, formatFileSize, formatRelativeTime } from '../../utils/formatters.js';
 import {
   Copy,
@@ -16,24 +18,34 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  Play,
+  Pause,
+  Square,
+  Globe,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 export const MessageItem = ({ message, isLastMessage }) => {
   const { isGenerating, regenerateResponse, rateMessage, showToast } = useChat();
+  const {
+    speakText,
+    pauseSpeech,
+    resumeSpeech,
+    stopSpeech,
+    isSpeaking,
+    isPaused,
+    currentSpeakingId,
+  } = useVoice();
+
   const [copied, setCopied] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [showAllSources, setShowAllSources] = useState(false);
 
   const isUser = message.role === 'user';
   const isStreaming = !isUser && isLastMessage && isGenerating;
-
-  // Cleanup speech synthesis if component unmounts
-  useEffect(() => {
-    return () => {
-      if (isSpeaking && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, [isSpeaking]);
+  const isThisMessageSpeaking = currentSpeakingId === message.id && isSpeaking;
+  const isThisMessagePaused = currentSpeakingId === message.id && isPaused;
 
   const handleCopy = async () => {
     const success = await copyToClipboard(message.content);
@@ -44,38 +56,26 @@ export const MessageItem = ({ message, isLastMessage }) => {
     }
   };
 
-  const toggleSpeech = () => {
-    if (!('speechSynthesis' in window)) {
-      showToast('Text-to-speech is not supported in this browser', 'info');
-      return;
-    }
-
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-      showToast('Audio playback stopped');
+  const handleVoicePlay = () => {
+    if (isThisMessageSpeaking) {
+      pauseSpeech();
+    } else if (isThisMessagePaused) {
+      resumeSpeech();
     } else {
-      window.speechSynthesis.cancel(); // Stop any previous speech
-      // Clean markdown tags for spoken audio
-      const cleanText = message.content
-        .replace(/```[\s\S]*?```/g, 'Code block omitted.')
-        .replace(/[#*`_~]/g, '')
-        .trim();
-
-      if (!cleanText) return;
-
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      utterance.rate = 1.0;
-      utterance.pitch = 1.0;
-
-      utterance.onend = () => setIsSpeaking(false);
-      utterance.onerror = () => setIsSpeaking(false);
-
-      window.speechSynthesis.speak(utterance);
-      setIsSpeaking(true);
-      showToast('Reading response aloud...', 'info');
+      speakText(message.content, message.id);
     }
   };
+
+  const handleVoiceStop = () => {
+    stopSpeech();
+  };
+
+  const handleReplay = () => {
+    speakText(message.content, message.id);
+  };
+
+  const sources = message.sources || [];
+  const visibleSources = showAllSources ? sources : sources.slice(0, 3);
 
   return (
     <motion.div
@@ -170,6 +170,84 @@ export const MessageItem = ({ message, isLastMessage }) => {
               )}
             </div>
           )}
+
+          {/* Grounding Sources & Citations Section */}
+          {!isUser && sources.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-white/10 select-none">
+              <div className="flex items-center justify-between mb-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-nexora-cyan tracking-wide">
+                  <Globe className="w-3.5 h-3.5" />
+                  Verified Google Sources ({sources.length})
+                </span>
+
+                {sources.length > 3 && (
+                  <button
+                    onClick={() => setShowAllSources((prev) => !prev)}
+                    className="flex items-center gap-1 text-[11px] text-nexora-muted hover:text-white transition"
+                  >
+                    <span>{showAllSources ? 'Show Less' : `+${sources.length - 3} more`}</span>
+                    {showAllSources ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {visibleSources.map((src, index) => (
+                  <a
+                    key={index}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group/src flex items-center justify-between p-2 rounded-xl bg-nexora-surface/70 hover:bg-nexora-surface border border-white/5 hover:border-nexora-cyan/30 transition-all text-xs"
+                    title={src.title}
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <span className="w-4 h-4 rounded-full bg-white/5 flex items-center justify-center font-mono text-[10px] text-nexora-cyan shrink-0">
+                        {index + 1}
+                      </span>
+                      <div className="flex flex-col truncate">
+                        <span className="text-slate-200 font-medium truncate group-hover/src:text-nexora-cyan transition-colors">
+                          {src.title}
+                        </span>
+                        <span className="text-[10px] text-nexora-muted truncate font-mono">
+                          {src.domain}
+                        </span>
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3 h-3 text-nexora-muted group-hover/src:text-white shrink-0 ml-1.5 opacity-60 group-hover/src:opacity-100 transition" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Active Speaking Audio Visualizer Pill */}
+          {(isThisMessageSpeaking || isThisMessagePaused) && (
+            <div className="flex items-center gap-3 mt-3 px-3 py-1.5 rounded-xl bg-nexora-surface/90 border border-nexora-cyan/30 text-xs w-fit select-none">
+              <AudioWave isActive={isThisMessageSpeaking} color="bg-nexora-cyan" size="sm" count={4} />
+              <span className="font-medium text-nexora-cyan">
+                {isThisMessagePaused ? 'Speech Paused' : 'NEXORA is speaking...'}
+              </span>
+
+              {/* In-pill speech controls */}
+              <div className="flex items-center gap-1.5 ml-2 border-l border-white/10 pl-2">
+                <button
+                  onClick={handleVoicePlay}
+                  className="p-1 rounded hover:bg-white/10 text-white transition"
+                  title={isThisMessageSpeaking ? 'Pause' : 'Resume'}
+                >
+                  {isThisMessageSpeaking ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  onClick={handleVoiceStop}
+                  className="p-1 rounded hover:bg-white/10 text-red-400 transition"
+                  title="Stop Speaking"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer / Actions Bar */}
@@ -187,25 +265,61 @@ export const MessageItem = ({ message, isLastMessage }) => {
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
 
-              {/* Text-to-Speech */}
+              {/* Complete Voice Controls (Play / Pause / Stop / Replay) */}
               <button
-                onClick={toggleSpeech}
+                onClick={handleVoicePlay}
                 className={`p-1 rounded hover:bg-white/5 transition ${
-                  isSpeaking ? 'text-nexora-cyan animate-pulse' : 'text-nexora-muted hover:text-white'
+                  isThisMessageSpeaking
+                    ? 'text-nexora-cyan'
+                    : isThisMessagePaused
+                    ? 'text-amber-400'
+                    : 'text-nexora-muted hover:text-white'
                 }`}
-                title={isSpeaking ? 'Stop reading' : 'Read response aloud'}
+                title={
+                  isThisMessageSpeaking
+                    ? 'Pause speech'
+                    : isThisMessagePaused
+                    ? 'Resume speech'
+                    : 'Read response aloud'
+                }
               >
-                {isSpeaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                {isThisMessageSpeaking ? (
+                  <Pause className="w-3.5 h-3.5" />
+                ) : isThisMessagePaused ? (
+                  <Play className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
               </button>
 
-              {/* Regenerate (if last) */}
+              {/* Stop button when active */}
+              {(isThisMessageSpeaking || isThisMessagePaused) && (
+                <button
+                  onClick={handleVoiceStop}
+                  className="p-1 rounded hover:bg-white/5 text-red-400 hover:text-red-300 transition"
+                  title="Stop speech"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              )}
+
+              {/* Replay */}
+              <button
+                onClick={handleReplay}
+                className="p-1 rounded hover:bg-white/5 text-nexora-muted hover:text-white transition"
+                title="Replay from beginning"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Regenerate (if last message) */}
               {isLastMessage && (
                 <button
                   onClick={regenerateResponse}
                   className="p-1 rounded hover:bg-white/5 text-nexora-muted hover:text-white transition"
                   title="Regenerate response"
                 >
-                  <RotateCw className="w-3.5 h-3.5" />
+                  <RotateCw className="w-3.5 h-3.5 text-nexora-cyan" />
                 </button>
               )}
 

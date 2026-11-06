@@ -14,7 +14,14 @@ const generateTitle = (text = '') => {
 
 export const chatStreamController = async (req, res, next) => {
   const { sessionId } = req;
-  const { conversationId, personality = 'general', message, attachments = [], messages = [] } = req.body;
+  const {
+    conversationId,
+    personality = 'general',
+    message,
+    attachments = [],
+    messages = [],
+    enableWebSearch = false,
+  } = req.body;
 
   if (!message && (!messages || messages.length === 0) && (!attachments || attachments.length === 0)) {
     return res.status(400).json({ error: 'Message content or attachments are required' });
@@ -91,6 +98,17 @@ export const chatStreamController = async (req, res, next) => {
       messages: promptHistory,
       personalityId: personality,
       attachments,
+      enableWebSearch: Boolean(enableWebSearch),
+      onSearchStatus: (searchMeta) => {
+        if (!res.writableEnded) {
+          res.write(
+            `data: ${JSON.stringify({
+              type: 'search_status',
+              ...searchMeta,
+            })}\n\n`
+          );
+        }
+      },
       onChunk: (chunk) => {
         if (!res.writableEnded) {
           res.write(
@@ -101,14 +119,16 @@ export const chatStreamController = async (req, res, next) => {
           );
         }
       },
-      onDone: async (fullText) => {
+      onDone: async (fullText, { sources = [], searchQueries = [], grounded = false } = {}) => {
         clearInterval(heartbeat);
 
-        // Store assistant response in conversation
+        // Store assistant response in conversation with source metadata
         const assistantMsg = {
           id: uuidv4(),
           role: 'model',
           content: fullText,
+          sources: sources || [],
+          grounded: Boolean(grounded),
           timestamp: new Date(),
         };
 
@@ -121,6 +141,9 @@ export const chatStreamController = async (req, res, next) => {
               conversationId: activeConvId,
               title: conversationTitle,
               messageId: assistantMsg.id,
+              sources: sources || [],
+              grounded: Boolean(grounded),
+              searchQueries: searchQueries || [],
             })}\n\n`
           );
           res.end();
@@ -154,4 +177,3 @@ export const chatStreamController = async (req, res, next) => {
     }
   }
 };
-

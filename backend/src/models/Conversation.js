@@ -27,6 +27,17 @@ const MessageSchema = new mongoose.Schema({
       extractedText: String,
     },
   ],
+  sources: [
+    {
+      title: String,
+      url: String,
+      domain: String,
+    },
+  ],
+  grounded: {
+    type: Boolean,
+    default: false,
+  },
   rating: {
     type: String,
     enum: ['like', 'dislike', null],

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { useChat } from '../../context/ChatContext.jsx';
+import { useVoice } from '../../context/VoiceContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
 
 export const AIOrb = ({ size = 220, className = '' }) => {
   const canvasRef = useRef(null);
-  const { isGenerating } = useChat();
+  const { isGenerating, searchStatus } = useChat();
+  const { isSpeaking } = useVoice();
   const { reducedMotion } = useTheme();
 
   useEffect(() => {
@@ -47,8 +49,11 @@ export const AIOrb = ({ size = 220, className = '' }) => {
       pulseSpeed: 0.03 + Math.random() * 0.04,
     }));
 
+    const isSearching = Boolean(searchStatus?.searching);
+
     const render = () => {
-      time += isGenerating ? 0.045 : 0.016;
+      const speedMultiplier = isGenerating ? 0.045 : isSpeaking ? 0.035 : isSearching ? 0.03 : 0.016;
+      time += speedMultiplier;
 
       ctx.clearRect(0, 0, size, size);
 
@@ -62,13 +67,25 @@ export const AIOrb = ({ size = 220, className = '' }) => {
       const orbY = centerY + (reducedMotion ? 0 : offsetY);
 
       // Dynamic breathing effect
-      const breathe = Math.sin(time * 1.5) * (isGenerating ? 7 : 4);
+      const amplitude = isGenerating ? 7 : isSpeaking ? 6 : isSearching ? 5 : 4;
+      const breathe = Math.sin(time * 1.5) * amplitude;
       const currentRadius = baseRadius + (reducedMotion ? 0 : breathe);
 
       // 1. Deep Core Outer Aura (Blurry Glow)
       const outerGlow = ctx.createRadialGradient(orbX, orbY, currentRadius * 0.4, orbX, orbY, currentRadius * 1.6);
-      outerGlow.addColorStop(0, isGenerating ? 'rgba(77, 217, 255, 0.4)' : 'rgba(155, 109, 255, 0.35)');
-      outerGlow.addColorStop(0.6, isGenerating ? 'rgba(155, 109, 255, 0.2)' : 'rgba(77, 217, 255, 0.15)');
+      if (isSpeaking) {
+        outerGlow.addColorStop(0, 'rgba(155, 109, 255, 0.45)');
+        outerGlow.addColorStop(0.6, 'rgba(77, 217, 255, 0.25)');
+      } else if (isSearching) {
+        outerGlow.addColorStop(0, 'rgba(77, 217, 255, 0.5)');
+        outerGlow.addColorStop(0.6, 'rgba(0, 112, 243, 0.2)');
+      } else if (isGenerating) {
+        outerGlow.addColorStop(0, 'rgba(77, 217, 255, 0.4)');
+        outerGlow.addColorStop(0.6, 'rgba(155, 109, 255, 0.2)');
+      } else {
+        outerGlow.addColorStop(0, 'rgba(155, 109, 255, 0.35)');
+        outerGlow.addColorStop(0.6, 'rgba(77, 217, 255, 0.15)');
+      }
       outerGlow.addColorStop(1, 'rgba(8, 9, 13, 0)');
 
       ctx.fillStyle = outerGlow;
@@ -89,11 +106,11 @@ export const AIOrb = ({ size = 220, className = '' }) => {
         ctx.beginPath();
         ctx.ellipse(0, 0, ringRadius, ringRadius * 0.85, 0, 0, Math.PI * 2);
         ctx.strokeStyle = r === 0 
-          ? 'rgba(77, 217, 255, 0.35)' 
+          ? (isSpeaking ? 'rgba(155, 109, 255, 0.45)' : 'rgba(77, 217, 255, 0.35)')
           : r === 1 
           ? 'rgba(155, 109, 255, 0.25)' 
           : 'rgba(245, 243, 255, 0.15)';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = isSpeaking ? 1.6 : 1.2;
         ctx.setLineDash([4 + r * 3, 6 + r * 2]);
         ctx.stroke();
 
@@ -110,15 +127,29 @@ export const AIOrb = ({ size = 220, className = '' }) => {
         currentRadius
       );
 
-      if (isGenerating) {
-        // High-energy quantum mode (Electric Cyan dominant)
+      if (isSpeaking) {
+        // Harmonic Voice Synthesis Mode (Violet & Cyan Waves)
+        orbGrad.addColorStop(0, '#FFFFFF');
+        orbGrad.addColorStop(0.25, '#EDE9FE');
+        orbGrad.addColorStop(0.5, '#9B6DFF');
+        orbGrad.addColorStop(0.8, '#4DD9FF');
+        orbGrad.addColorStop(1, '#0D101C');
+      } else if (isSearching) {
+        // Google Search Grounding Mode (Electric Cyan dominant)
+        orbGrad.addColorStop(0, '#FFFFFF');
+        orbGrad.addColorStop(0.2, '#E0F7FF');
+        orbGrad.addColorStop(0.5, '#4DD9FF');
+        orbGrad.addColorStop(0.8, '#0070F3');
+        orbGrad.addColorStop(1, '#08090D');
+      } else if (isGenerating) {
+        // Quantum Thinking Mode
         orbGrad.addColorStop(0, '#FFFFFF');
         orbGrad.addColorStop(0.2, '#E0F7FF');
         orbGrad.addColorStop(0.45, '#4DD9FF');
         orbGrad.addColorStop(0.75, '#7928CA');
         orbGrad.addColorStop(1, '#0D101C');
       } else {
-        // Serene contemplation mode (Violet & Electric Cyan)
+        // Serene Idle Mode
         orbGrad.addColorStop(0, '#F5F3FF');
         orbGrad.addColorStop(0.25, '#D8B4FE');
         orbGrad.addColorStop(0.55, '#9B6DFF');
@@ -130,8 +161,8 @@ export const AIOrb = ({ size = 220, className = '' }) => {
       ctx.beginPath();
       ctx.arc(orbX, orbY, currentRadius, 0, Math.PI * 2);
       ctx.fillStyle = orbGrad;
-      ctx.shadowColor = isGenerating ? '#4DD9FF' : '#9B6DFF';
-      ctx.shadowBlur = isGenerating ? 35 : 22;
+      ctx.shadowColor = isSpeaking ? '#9B6DFF' : isSearching ? '#4DD9FF' : isGenerating ? '#4DD9FF' : '#9B6DFF';
+      ctx.shadowBlur = isSpeaking ? 30 : isGenerating ? 35 : 22;
       ctx.fill();
       ctx.restore();
 
@@ -161,15 +192,15 @@ export const AIOrb = ({ size = 220, className = '' }) => {
 
       // 5. Orbital Quantum Particles
       particles.forEach((p) => {
-        p.angle += p.speed * (isGenerating ? 2.5 : 1);
+        p.angle += p.speed * (isGenerating || isSpeaking ? 2.5 : 1);
         const px = orbX + Math.cos(p.angle) * p.distance;
         const py = orbY + Math.sin(p.angle) * (p.distance * 0.9);
         const pOpacity = p.opacity * (0.6 + Math.sin(time * 5 * p.pulseSpeed) * 0.4);
 
         ctx.beginPath();
         ctx.arc(px, py, p.radius, 0, Math.PI * 2);
-        ctx.fillStyle = isGenerating ? `rgba(77, 217, 255, ${pOpacity})` : `rgba(216, 180, 254, ${pOpacity})`;
-        ctx.shadowColor = isGenerating ? '#4DD9FF' : '#9B6DFF';
+        ctx.fillStyle = isGenerating || isSearching ? `rgba(77, 217, 255, ${pOpacity})` : `rgba(216, 180, 254, ${pOpacity})`;
+        ctx.shadowColor = isGenerating || isSearching ? '#4DD9FF' : '#9B6DFF';
         ctx.shadowBlur = 6;
         ctx.fill();
       });
@@ -187,7 +218,7 @@ export const AIOrb = ({ size = 220, className = '' }) => {
         cancelAnimationFrame(animationFrameId);
       }
     };
-  }, [size, isGenerating, reducedMotion]);
+  }, [size, isGenerating, isSpeaking, searchStatus, reducedMotion]);
 
   return (
     <div className={`relative flex items-center justify-center select-none ${className}`}>
@@ -195,9 +226,16 @@ export const AIOrb = ({ size = 220, className = '' }) => {
         ref={canvasRef}
         style={{ width: size, height: size }}
         className="cursor-pointer transition-transform duration-300 hover:scale-105"
-        title={isGenerating ? 'NEXORA is processing intelligence...' : 'NEXORA Neural Core: Active'}
+        title={
+          isSpeaking
+            ? 'NEXORA is speaking...'
+            : isGenerating
+            ? 'NEXORA is processing intelligence...'
+            : searchStatus?.searching
+            ? 'NEXORA is searching the web...'
+            : 'NEXORA Neural Core: Active'
+        }
       />
     </div>
   );
 };
-

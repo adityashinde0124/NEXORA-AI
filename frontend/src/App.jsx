@@ -6,6 +6,7 @@ import { AmbientBackground } from './components/Common/AmbientBackground.jsx';
 import { Sidebar } from './components/Sidebar/Sidebar.jsx';
 import { ChatHeader } from './components/Chat/ChatHeader.jsx';
 import { SettingsModal } from './components/Modals/SettingsModal.jsx';
+import { VoiceConversationModal } from './components/Modals/VoiceConversationModal.jsx';
 import { Toast } from './components/Common/Toast.jsx';
 import { Home } from './pages/Home.jsx';
 import { ChatPage } from './pages/ChatPage.jsx';
@@ -40,8 +41,8 @@ export default function App() {
 
       {/* 5. Modals & Notifications */}
       <SettingsModal />
+      <VoiceConversationModal />
       <Toast />
     </div>
   );
 }
-

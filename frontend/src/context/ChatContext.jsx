@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../services/api.js';
+import { useVoice } from './VoiceContext.jsx';
 import { v4 as uuidv4 } from 'uuid';
 
 const ChatContext = createContext();
@@ -17,14 +18,22 @@ export const ChatProvider = ({ children }) => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeToast, setActiveToast] = useState(null);
 
+  // Live Internet Search Grounding State
+  const [isWebSearchEnabled, setIsWebSearchEnabled] = useState(false);
+  const [searchStatus, setSearchStatus] = useState(null);
+
+  // Voice Conversation Mode State
+  const [isVoiceConvMode, setIsVoiceConvMode] = useState(false);
+
+  const { isVoiceEnabled, speakText, stopSpeech } = useVoice();
   const abortControllerRef = useRef(null);
 
-  const showToast = (message, type = 'info') => {
+  const showToast = useCallback((message, type = 'info') => {
     setActiveToast({ id: Date.now(), message, type });
     setTimeout(() => {
       setActiveToast((prev) => (prev && prev.message === message ? null : prev));
     }, 4000);
-  };
+  }, []);
 
   // 1. Initial Load: Fetch health and conversations
   const loadConversations = useCallback(async () => {
@@ -58,6 +67,7 @@ export const ChatProvider = ({ children }) => {
       abortControllerRef.current.abort();
       setIsGenerating(false);
     }
+    stopSpeech();
 
     try {
       const res = await api.getConversation(id);
@@ -79,16 +89,21 @@ export const ChatProvider = ({ children }) => {
       abortControllerRef.current.abort();
       setIsGenerating(false);
     }
+    stopSpeech();
     setActiveConversationId(null);
     setMessages([]);
     setAttachments([]);
+    setSearchStatus(null);
   };
 
   // 4. Send Message & Stream Response
-  const sendMessage = async (rawContent = '') => {
+  const sendMessage = async (rawContent = '', options = {}) => {
     const content = rawContent.trim();
     if (!content && attachments.length === 0) return;
     if (isGenerating) return;
+
+    // Stop previous voice output when sending a new prompt
+    stopSpeech();
 
     // Build user message
     const userMsgId = uuidv4();
@@ -107,6 +122,8 @@ export const ChatProvider = ({ children }) => {
       id: modelMsgId,
       role: 'model',
       content: '',
+      sources: [],
+      grounded: false,
       timestamp: new Date().toISOString(),
     };
 
@@ -115,9 +132,12 @@ export const ChatProvider = ({ children }) => {
     setMessages([...updatedMessages, initialModelMsg]);
     setAttachments([]);
     setIsGenerating(true);
+    setSearchStatus(null);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+
+    const useSearch = options.enableWebSearch !== undefined ? options.enableWebSearch : isWebSearchEnabled;
 
     try {
       await api.streamChat({
@@ -125,12 +145,16 @@ export const ChatProvider = ({ children }) => {
         personality,
         message: content,
         attachments: stagedAttachments,
+        enableWebSearch: useSearch,
         signal: controller.signal,
         onMeta: (meta) => {
           if (!activeConversationId && meta.conversationId) {
             setActiveConversationId(meta.conversationId);
           }
           loadConversations();
+        },
+        onSearchStatus: (searchMeta) => {
+          setSearchStatus(searchMeta);
         },
         onChunk: (chunk) => {
           setMessages((prev) =>
@@ -143,10 +167,37 @@ export const ChatProvider = ({ children }) => {
         },
         onDone: (doneData) => {
           setIsGenerating(false);
+          setSearchStatus(null);
+
+          // Update the message with sources and grounded flag
+          setMessages((prev) => {
+            const finalMessages = prev.map((msg) =>
+              msg.id === modelMsgId
+                ? {
+                    ...msg,
+                    sources: doneData.sources || [],
+                    grounded: Boolean(doneData.grounded),
+                    searchQueries: doneData.searchQueries || [],
+                  }
+                : msg
+            );
+
+            // Auto-speak if voice is enabled
+            if (isVoiceEnabled) {
+              const completedMsg = finalMessages.find((m) => m.id === modelMsgId);
+              if (completedMsg && completedMsg.content) {
+                speakText(completedMsg.content, modelMsgId);
+              }
+            }
+
+            return finalMessages;
+          });
+
           loadConversations();
         },
         onError: (err) => {
           setIsGenerating(false);
+          setSearchStatus(null);
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === modelMsgId
@@ -165,6 +216,7 @@ export const ChatProvider = ({ children }) => {
       });
     } catch (err) {
       setIsGenerating(false);
+      setSearchStatus(null);
       console.error('Send message error:', err);
     }
   };
@@ -174,6 +226,7 @@ export const ChatProvider = ({ children }) => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       setIsGenerating(false);
+      setSearchStatus(null);
       showToast('Generation halted');
     }
   };
@@ -181,7 +234,6 @@ export const ChatProvider = ({ children }) => {
   // 6. Regenerate response
   const regenerateResponse = async () => {
     if (isGenerating || messages.length === 0) return;
-    // Find last user message
     let lastUserIndex = -1;
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'user') {
@@ -192,9 +244,7 @@ export const ChatProvider = ({ children }) => {
     if (lastUserIndex === -1) return;
 
     const lastUserMsg = messages[lastUserIndex];
-    // Trim messages up to that user message
     setMessages(messages.slice(0, lastUserIndex));
-    // Re-send
     sendMessage(lastUserMsg.content);
   };
 
@@ -283,6 +333,11 @@ export const ChatProvider = ({ children }) => {
         setIsSettingsOpen,
         activeToast,
         showToast,
+        isWebSearchEnabled,
+        setIsWebSearchEnabled,
+        searchStatus,
+        isVoiceConvMode,
+        setIsVoiceConvMode,
         selectConversation,
         createNewChat,
         sendMessage,
@@ -302,4 +357,3 @@ export const ChatProvider = ({ children }) => {
 };
 
 export const useChat = () => useContext(ChatContext);
-

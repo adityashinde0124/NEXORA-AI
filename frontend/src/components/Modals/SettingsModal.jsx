@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useChat } from '../../context/ChatContext.jsx';
 import { useTheme } from '../../context/ThemeContext.jsx';
+import { useVoice } from '../../context/VoiceContext.jsx';
 import {
   X,
   Sparkles,
@@ -12,8 +13,10 @@ import {
   CheckCircle2,
   AlertCircle,
   Palette,
-  Shield,
-  Info,
+  Volume2,
+  Square,
+  Globe,
+  Radio,
 } from 'lucide-react';
 
 export const SettingsModal = () => {
@@ -22,10 +25,24 @@ export const SettingsModal = () => {
     setIsSettingsOpen,
     clearAllHistory,
     systemHealth,
+    isWebSearchEnabled,
+    setIsWebSearchEnabled,
     showToast,
   } = useChat();
 
-  const { accentColor, setAccentColor, reducedMotion, setReducedMotion } = useTheme();
+  const { reducedMotion, setReducedMotion } = useTheme();
+
+  const {
+    isVoiceEnabled,
+    toggleVoiceEnabled,
+    availableVoices,
+    selectedVoiceURI,
+    setSelectedVoiceURI,
+    voiceSettings,
+    updateVoiceSettings,
+    isSpeaking,
+    stopSpeech,
+  } = useVoice();
 
   if (!isSettingsOpen) return null;
 
@@ -64,7 +81,7 @@ export const SettingsModal = () => {
               </div>
               <div>
                 <h3 className="font-display font-bold text-white text-base">Settings & System</h3>
-                <p className="text-xs text-nexora-muted">Preferences, model telemetry, and data</p>
+                <p className="text-xs text-nexora-muted">Preferences, voice synthesis, and intelligence</p>
               </div>
             </div>
             <button
@@ -77,7 +94,123 @@ export const SettingsModal = () => {
 
           {/* Modal Body */}
           <div className="p-6 space-y-6 overflow-y-auto">
-            {/* 1. AI Model Telemetry */}
+            {/* 1. AI Voice Engine & Speech Synthesis */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-nexora-muted uppercase tracking-wider flex items-center gap-1.5">
+                  <Volume2 className="w-4 h-4 text-nexora-cyan" />
+                  AI Voice Output (Text-To-Speech)
+                </span>
+                {isSpeaking && (
+                  <button
+                    onClick={stopSpeech}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-semibold border border-red-500/30"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Stop Speech</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="p-4 rounded-xl bg-nexora-surface/70 border border-white/5 space-y-3.5 text-xs">
+                {/* Voice Toggle */}
+                <div className="flex justify-between items-center">
+                  <div>
+                    <span className="text-white font-medium block">Automatic Voice Responses</span>
+                    <span className="text-[11px] text-nexora-muted">
+                      NEXORA speaks completed responses aloud
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={isVoiceEnabled}
+                    onChange={toggleVoiceEnabled}
+                    className="w-4 h-4 accent-nexora-cyan rounded cursor-pointer"
+                  />
+                </div>
+
+                {/* Voice Selection */}
+                {availableVoices.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-white/5">
+                    <label className="text-nexora-muted block text-[11px] font-medium">
+                      Synthesized Voice Model ({availableVoices.length} available)
+                    </label>
+                    <select
+                      value={selectedVoiceURI}
+                      onChange={(e) => setSelectedVoiceURI(e.target.value)}
+                      className="w-full bg-nexora-black border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-nexora-cyan/50"
+                    >
+                      {availableVoices.map((v) => (
+                        <option key={v.voiceURI} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Speech Speed / Rate */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-nexora-muted">Speech Rate</span>
+                    <span className="text-nexora-cyan font-mono">{voiceSettings.rate}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.75"
+                    max="1.5"
+                    step="0.05"
+                    value={voiceSettings.rate}
+                    onChange={(e) => updateVoiceSettings({ rate: parseFloat(e.target.value) })}
+                    className="w-full accent-nexora-cyan cursor-pointer h-1.5 bg-white/10 rounded-lg"
+                  />
+                </div>
+
+                {/* Speech Pitch */}
+                <div className="space-y-1 pt-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-nexora-muted">Speech Pitch</span>
+                    <span className="text-nexora-violet font-mono">{voiceSettings.pitch}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.8"
+                    max="1.3"
+                    step="0.05"
+                    value={voiceSettings.pitch}
+                    onChange={(e) => updateVoiceSettings({ pitch: parseFloat(e.target.value) })}
+                    className="w-full accent-nexora-violet cursor-pointer h-1.5 bg-white/10 rounded-lg"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Live Internet Search Grounding Setting */}
+            <div className="space-y-3">
+              <span className="text-xs font-semibold text-nexora-muted uppercase tracking-wider flex items-center gap-1.5">
+                <Globe className="w-4 h-4 text-nexora-cyan" />
+                Live Internet Grounding
+              </span>
+
+              <div className="p-4 rounded-xl bg-nexora-surface/70 border border-white/5 space-y-2.5 text-xs">
+                <div className="flex justify-between items-center">
+                  <div>
+                    <span className="text-white font-medium block">Google Search Grounding</span>
+                    <span className="text-[11px] text-nexora-muted">
+                      Verify time-sensitive queries using live web sources
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={isWebSearchEnabled}
+                    onChange={(e) => setIsWebSearchEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-nexora-cyan rounded cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. AI Model Telemetry */}
             <div className="space-y-3">
               <span className="text-xs font-semibold text-nexora-muted uppercase tracking-wider flex items-center gap-1.5">
                 <Cpu className="w-4 h-4 text-nexora-cyan" />
@@ -88,7 +221,7 @@ export const SettingsModal = () => {
                 <div className="flex justify-between items-center">
                   <span className="text-nexora-muted">Active Model</span>
                   <span className="font-mono text-white bg-white/5 px-2 py-0.5 rounded border border-white/5">
-                    {systemHealth?.gemini?.model || 'gemini-2.5-flash'}
+                    {systemHealth?.gemini?.model || 'gemini-3.5-flash'}
                   </span>
                 </div>
 
@@ -112,7 +245,7 @@ export const SettingsModal = () => {
               </div>
             </div>
 
-            {/* 2. Persistence / Database Telemetry */}
+            {/* 4. Persistence / Database Telemetry */}
             <div className="space-y-3">
               <span className="text-xs font-semibold text-nexora-muted uppercase tracking-wider flex items-center gap-1.5">
                 <Database className="w-4 h-4 text-nexora-violet" />
@@ -135,7 +268,7 @@ export const SettingsModal = () => {
               </div>
             </div>
 
-            {/* 3. Visual & Motion Preferences */}
+            {/* 5. Motion Preferences */}
             <div className="space-y-3">
               <span className="text-xs font-semibold text-nexora-muted uppercase tracking-wider flex items-center gap-1.5">
                 <Palette className="w-4 h-4 text-pink-400" />
@@ -160,7 +293,7 @@ export const SettingsModal = () => {
               </div>
             </div>
 
-            {/* 4. Danger Zone */}
+            {/* 6. Danger Zone */}
             <div className="space-y-3 pt-2">
               <span className="text-xs font-semibold text-red-400 uppercase tracking-wider flex items-center gap-1.5">
                 <Trash2 className="w-4 h-4 text-red-400" />
@@ -181,7 +314,7 @@ export const SettingsModal = () => {
               </div>
             </div>
 
-            {/* 5. About NEXORA AI */}
+            {/* 7. About NEXORA AI */}
             <div className="pt-2 text-center border-t border-white/5 text-[11px] text-nexora-muted space-y-1">
               <p className="font-semibold text-white">NEXORA AI</p>
               <p className="italic">"Beyond Answers. Into Intelligence."</p>
@@ -193,4 +326,3 @@ export const SettingsModal = () => {
     </AnimatePresence>
   );
 };
-

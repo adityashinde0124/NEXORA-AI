@@ -81,6 +81,8 @@ export const conversationStore = {
       content: message.content,
       timestamp: new Date(),
       attachments: message.attachments || [],
+      sources: message.sources || [],
+      grounded: Boolean(message.grounded),
       rating: message.rating || null,
     };
 
