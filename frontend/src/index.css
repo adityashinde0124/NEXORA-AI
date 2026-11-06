@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #08090d;
+  color: #f5f3ff;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(8, 9, 13, 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(155, 109, 255, 0.25);
+  border-radius: 9999px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(155, 109, 255, 0.6);
+}
+
+/* Glassmorphism Classes */
+.nexora-glass {
+  background: rgba(24, 27, 37, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(155, 109, 255, 0.12);
+}
+
+.nexora-glass-card {
+  background: linear-gradient(135deg, rgba(24, 27, 37, 0.8) 0%, rgba(17, 19, 26, 0.7) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(155, 109, 255, 0.14);
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+}
+
+.nexora-glass-card:hover {
+  border-color: rgba(77, 217, 255, 0.35);
+  box-shadow: 0 10px 40px -10px rgba(155, 109, 255, 0.25);
+}
+
+.nexora-glow-text {
+  text-shadow: 0 0 25px rgba(155, 109, 255, 0.45);
+}
+
+.nexora-glow-cyan {
+  text-shadow: 0 0 25px rgba(77, 217, 255, 0.45);
+}
+
+/* Prism / Code block overrides */
+pre[class*="language-"] {
+  background: #0d0f17 !important;
+  border: 1px solid rgba(155, 109, 255, 0.18) !important;
+  border-radius: 0.75rem !important;
+  padding: 1.25rem 1rem !important;
+  margin: 0.75rem 0 !important;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace !important;
+  font-size: 0.875rem !important;
+  line-height: 1.6 !important;
+}
+
+code[class*="language-"] {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace !important;
+  color: #e2e8f0;
+}
+
+/* Reduced Motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-delay: -1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    background-attachment: initial !important;
+    scroll-behavior: auto !important;
+    transition-delay: 0s !important;
+    transition-duration: 0s !important;
+  }
+}
+
