@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { motion } from 'framer-motion';
@@ -12,18 +12,28 @@ import {
   ThumbsUp,
   ThumbsDown,
   FileText,
-  Image as ImageIcon,
   User,
   Sparkles,
-  AlertTriangle,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 export const MessageItem = ({ message, isLastMessage }) => {
   const { isGenerating, regenerateResponse, rateMessage, showToast } = useChat();
   const [copied, setCopied] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
 
   const isUser = message.role === 'user';
   const isStreaming = !isUser && isLastMessage && isGenerating;
+
+  // Cleanup speech synthesis if component unmounts
+  useEffect(() => {
+    return () => {
+      if (isSpeaking && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [isSpeaking]);
 
   const handleCopy = async () => {
     const success = await copyToClipboard(message.content);
@@ -31,6 +41,39 @@ export const MessageItem = ({ message, isLastMessage }) => {
       setCopied(true);
       showToast('Message copied to clipboard', 'success');
       setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const toggleSpeech = () => {
+    if (!('speechSynthesis' in window)) {
+      showToast('Text-to-speech is not supported in this browser', 'info');
+      return;
+    }
+
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      showToast('Audio playback stopped');
+    } else {
+      window.speechSynthesis.cancel(); // Stop any previous speech
+      // Clean markdown tags for spoken audio
+      const cleanText = message.content
+        .replace(/```[\s\S]*?```/g, 'Code block omitted.')
+        .replace(/[#*`_~]/g, '')
+        .trim();
+
+      if (!cleanText) return;
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => setIsSpeaking(false);
+
+      window.speechSynthesis.speak(utterance);
+      setIsSpeaking(true);
+      showToast('Reading response aloud...', 'info');
     }
   };
 
@@ -144,6 +187,17 @@ export const MessageItem = ({ message, isLastMessage }) => {
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
 
+              {/* Text-to-Speech */}
+              <button
+                onClick={toggleSpeech}
+                className={`p-1 rounded hover:bg-white/5 transition ${
+                  isSpeaking ? 'text-nexora-cyan animate-pulse' : 'text-nexora-muted hover:text-white'
+                }`}
+                title={isSpeaking ? 'Stop reading' : 'Read response aloud'}
+              >
+                {isSpeaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+
               {/* Regenerate (if last) */}
               {isLastMessage && (
                 <button
@@ -190,4 +244,3 @@ export const MessageItem = ({ message, isLastMessage }) => {
     </motion.div>
   );
 };
-
