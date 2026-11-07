@@ -1,62 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { sanitizeForSpeech, splitIntoSentences } from '../utils/speechUtils.js';
+
+export { sanitizeForSpeech, splitIntoSentences };
 
 const VoiceContext = createContext();
-
-// Clean Markdown and code blocks for crystal-clear natural speech synthesis
-export const sanitizeForSpeech = (markdown = '') => {
-  if (!markdown) return '';
-
-  return markdown
-    // Replace fenced code blocks with a clean announcement
-    .replace(/```[\w]*\n([\s\S]*?)```/g, ' A code snippet is provided in the message. ')
-    // Replace inline code with text
-    .replace(/`([^`]+)`/g, '$1')
-    // Remove Markdown links, keep text: [Title](url) -> Title
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    // Remove raw URLs
-    .replace(/https?:\/\/[^\s)]+/g, '')
-    // Remove markdown headers
-    .replace(/#{1,6}\s+/g, '')
-    // Remove bold and italic markers
-    .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1')
-    // Remove blockquotes
-    .replace(/^>\s+/gm, '')
-    // Remove horizontal rules
-    .replace(/^[-*_]{3,}\s*$/gm, '')
-    // Remove bullet symbols
-    .replace(/^[\s]*[-*+]\s+/gm, '')
-    // Remove numbered lists symbols
-    .replace(/^[\s]*\d+\.\s+/gm, '')
-    // Collapse multiple whitespaces and newlines
-    .replace(/\n+/g, '. ')
-    .replace(/\s+/g, ' ')
-    .trim();
-};
-
-// Split long text into natural sentence-based utterance chunks
-export const splitIntoSentences = (text, maxChars = 200) => {
-  if (!text) return [];
-
-  // Match sentences ending in punctuation
-  const rawSentences = text.match(/[^.!?]+[.!?]+(\s+|$)|[^.!?]+$/g) || [text];
-  const chunks = [];
-  let currentChunk = '';
-
-  for (const sentence of rawSentences) {
-    const trimmed = sentence.trim();
-    if (!trimmed) continue;
-
-    if ((currentChunk + ' ' + trimmed).length <= maxChars) {
-      currentChunk += (currentChunk ? ' ' : '') + trimmed;
-    } else {
-      if (currentChunk) chunks.push(currentChunk);
-      currentChunk = trimmed;
-    }
-  }
-
-  if (currentChunk) chunks.push(currentChunk);
-  return chunks;
-};
 
 export const VoiceProvider = ({ children }) => {
   // Persisted Voice State
@@ -64,18 +11,20 @@ export const VoiceProvider = ({ children }) => {
     return localStorage.getItem('nexora_voice_enabled') === 'true';
   });
 
-  const [speechState, setSpeechState] = useState('idle'); // 'idle' | 'speaking' | 'paused' | 'stopped'
+  const [speechState, setSpeechState] = useState('idle'); // 'idle' | 'speaking' | 'paused'
   const [currentSpeakingId, setCurrentSpeakingId] = useState(null);
   const [availableVoices, setAvailableVoices] = useState([]);
   const [selectedVoiceURI, setSelectedVoiceURI] = useState(() => {
     return localStorage.getItem('nexora_selected_voice') || '';
   });
 
-  // Settings
+  // Voice playback settings
   const [voiceSettings, setVoiceSettings] = useState(() => {
     const saved = localStorage.getItem('nexora_voice_settings');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+      try {
+        return JSON.parse(saved);
+      } catch (e) {}
     }
     return {
       rate: 1.0,
@@ -86,165 +35,365 @@ export const VoiceProvider = ({ children }) => {
     };
   });
 
-  const queueRef = useRef([]);
-  const activeUtteranceRef = useRef(null);
-  const isCancelledRef = useRef(false);
+  // Playback Refs
+  const chunksRef = useRef([]);
+  const currentIndexRef = useRef(0);
+  const sessionIdRef = useRef(0);
+  const isPausedRef = useRef(false);
+  const isStoppedRef = useRef(false);
+  const isVoiceEnabledRef = useRef(isVoiceEnabled);
+  const voiceSettingsRef = useRef(voiceSettings);
+  const selectedVoiceURIRef = useRef(selectedVoiceURI);
 
-  // Sync to localStorage
+  // V8 Garbage Collection Protection: Hold strong references to active utterances
+  const activeUtterancesRef = useRef(new Set());
+
+  // Timers
+  const watchdogTimerRef = useRef(null);
+  const nextChunkTimerRef = useRef(null);
+  const startDelayTimerRef = useRef(null);
+
+  // Keep refs in sync with state
   useEffect(() => {
+    isVoiceEnabledRef.current = isVoiceEnabled;
     localStorage.setItem('nexora_voice_enabled', String(isVoiceEnabled));
   }, [isVoiceEnabled]);
 
   useEffect(() => {
+    voiceSettingsRef.current = voiceSettings;
     localStorage.setItem('nexora_voice_settings', JSON.stringify(voiceSettings));
   }, [voiceSettings]);
 
   useEffect(() => {
+    selectedVoiceURIRef.current = selectedVoiceURI;
     if (selectedVoiceURI) {
       localStorage.setItem('nexora_selected_voice', selectedVoiceURI);
     }
   }, [selectedVoiceURI]);
 
-  // Load available system voices
+  // 1. Asynchronous Voice Loading & Selection
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
 
-    const loadVoices = () => {
+    const populateVoices = () => {
       const voices = window.speechSynthesis.getVoices();
       if (voices && voices.length > 0) {
         setAvailableVoices(voices);
-        // Default to a high-quality English voice if not selected
-        if (!selectedVoiceURI) {
-          const defaultVoice =
-            voices.find((v) => v.lang.startsWith('en') && (v.name.includes('Natural') || v.name.includes('Google') || v.name.includes('Siri') || v.name.includes('Samantha'))) ||
+
+        // Pick preferred default voice if none or invalid
+        const currentURI = selectedVoiceURIRef.current;
+        const exists = voices.some((v) => v.voiceURI === currentURI);
+
+        if (!currentURI || !exists) {
+          const naturalVoice =
+            voices.find(
+              (v) =>
+                v.lang.startsWith('en') &&
+                (v.name.includes('Natural') ||
+                  v.name.includes('Google') ||
+                  v.name.includes('Neural') ||
+                  v.name.includes('Samantha') ||
+                  v.name.includes('Zira') ||
+                  v.name.includes('David'))
+            ) ||
             voices.find((v) => v.lang.startsWith('en')) ||
             voices[0];
-          if (defaultVoice) {
-            setSelectedVoiceURI(defaultVoice.voiceURI);
+
+          if (naturalVoice) {
+            setSelectedVoiceURI(naturalVoice.voiceURI);
+            selectedVoiceURIRef.current = naturalVoice.voiceURI;
           }
         }
       }
     };
 
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
+    populateVoices();
+    window.speechSynthesis.onvoiceschanged = populateVoices;
+
+    // Polling retry for browsers where onvoiceschanged does not fire reliably on initial load
+    const retryInterval = setInterval(() => {
+      if (window.speechSynthesis.getVoices().length > 0) {
+        populateVoices();
+        clearInterval(retryInterval);
+      }
+    }, 250);
 
     return () => {
+      clearInterval(retryInterval);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.onvoiceschanged = null;
       }
     };
-  }, [selectedVoiceURI]);
-
-  // Stop all speech immediately
-  const stopSpeech = useCallback(() => {
-    isCancelledRef.current = true;
-    queueRef.current = [];
-    activeUtteranceRef.current = null;
-
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-
-    setSpeechState('stopped');
-    setCurrentSpeakingId(null);
-
-    setTimeout(() => {
-      setSpeechState('idle');
-    }, 200);
   }, []);
 
-  // Pause speech
-  const pauseSpeech = useCallback(() => {
-    if ('speechSynthesis' in window && speechState === 'speaking') {
-      window.speechSynthesis.pause();
-      setSpeechState('paused');
-    }
-  }, [speechState]);
+  // 2. Chrome 15-Second Watchdog Timer: Keeps Chromium audio pipeline alive during long playback
+  const startWatchdog = useCallback(() => {
+    if (watchdogTimerRef.current) clearInterval(watchdogTimerRef.current);
 
-  // Resume speech
-  const resumeSpeech = useCallback(() => {
-    if ('speechSynthesis' in window && speechState === 'paused') {
-      window.speechSynthesis.resume();
-      setSpeechState('speaking');
-    }
-  }, [speechState]);
-
-  // Play next utterance in queue
-  const playNextInQueue = useCallback(() => {
-    if (isCancelledRef.current || queueRef.current.length === 0) {
-      setSpeechState('idle');
-      setCurrentSpeakingId(null);
-      activeUtteranceRef.current = null;
-      return;
-    }
-
-    const nextSentence = queueRef.current.shift();
-    const utterance = new SpeechSynthesisUtterance(nextSentence);
-    activeUtteranceRef.current = utterance;
-
-    // Apply voice
-    if (availableVoices.length > 0 && selectedVoiceURI) {
-      const matched = availableVoices.find((v) => v.voiceURI === selectedVoiceURI);
-      if (matched) utterance.voice = matched;
-    }
-
-    // Apply settings
-    utterance.rate = voiceSettings.rate;
-    utterance.pitch = voiceSettings.pitch;
-    utterance.volume = voiceSettings.volume;
-
-    utterance.onstart = () => {
-      if (!isCancelledRef.current) {
-        setSpeechState('speaking');
+    watchdogTimerRef.current = setInterval(() => {
+      if (!('speechSynthesis' in window)) return;
+      if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        window.speechSynthesis.pause();
+        window.speechSynthesis.resume();
       }
-    };
+    }, 10000);
+  }, []);
 
-    utterance.onend = () => {
-      if (!isCancelledRef.current) {
-        playNextInQueue();
+  const stopWatchdog = useCallback(() => {
+    if (watchdogTimerRef.current) {
+      clearInterval(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
+  }, []);
+
+  // 3. Clear all playback timers
+  const clearAllTimers = useCallback(() => {
+    stopWatchdog();
+    if (nextChunkTimerRef.current) {
+      clearTimeout(nextChunkTimerRef.current);
+      nextChunkTimerRef.current = null;
+    }
+    if (startDelayTimerRef.current) {
+      clearTimeout(startDelayTimerRef.current);
+      startDelayTimerRef.current = null;
+    }
+  }, [stopWatchdog]);
+
+  // 4. Stop speech playback immediately
+  const stopSpeech = useCallback(() => {
+    isStoppedRef.current = true;
+    isPausedRef.current = false;
+    sessionIdRef.current += 1; // Invalidate any ongoing session callbacks
+
+    clearAllTimers();
+
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (e) {
+        console.warn('Speech cancellation error:', e);
       }
-    };
+    }
 
-    utterance.onerror = (e) => {
-      console.warn('SpeechSynthesisUtterance error:', e.error);
-      if (e.error !== 'interrupted' && e.error !== 'canceled') {
-        playNextInQueue();
-      } else {
+    activeUtterancesRef.current.clear();
+    chunksRef.current = [];
+    currentIndexRef.current = 0;
+
+    setSpeechState('idle');
+    setCurrentSpeakingId(null);
+  }, [clearAllTimers]);
+
+  // 5. Play a specific chunk from the active playback queue
+  const playChunk = useCallback(
+    (index, sessionId) => {
+      // Validate session ID and active state
+      if (sessionId !== sessionIdRef.current || isStoppedRef.current || isPausedRef.current) {
+        return;
+      }
+
+      if (!('speechSynthesis' in window)) return;
+
+      const totalChunks = chunksRef.current.length;
+
+      // When all chunks have finished speaking
+      if (index >= totalChunks) {
+        stopWatchdog();
+        activeUtterancesRef.current.clear();
         setSpeechState('idle');
         setCurrentSpeakingId(null);
+        return;
       }
-    };
 
-    window.speechSynthesis.speak(utterance);
-  }, [availableVoices, selectedVoiceURI, voiceSettings]);
+      const chunkText = chunksRef.current[index];
+      if (!chunkText || !chunkText.trim()) {
+        // Skip empty chunk and continue to next
+        playChunk(index + 1, sessionId);
+        return;
+      }
 
-  // Speak text with ID
+      // Create SpeechSynthesisUtterance for this chunk
+      const utterance = new SpeechSynthesisUtterance(chunkText);
+
+      // Prevent V8 Garbage Collection by holding strong reference
+      activeUtterancesRef.current.add(utterance);
+
+      // Apply Voice
+      const voices = window.speechSynthesis.getVoices();
+      const targetURI = selectedVoiceURIRef.current;
+      if (voices.length > 0 && targetURI) {
+        const matched = voices.find((v) => v.voiceURI === targetURI);
+        if (matched) utterance.voice = matched;
+      }
+
+      // Apply Settings
+      const settings = voiceSettingsRef.current;
+      utterance.rate = settings.rate || 1.0;
+      utterance.pitch = settings.pitch || 1.0;
+      utterance.volume = settings.volume || 1.0;
+      utterance.lang = settings.language || 'en-US';
+
+      // Event: onstart
+      utterance.onstart = () => {
+        if (sessionId !== sessionIdRef.current || isStoppedRef.current) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch (e) {}
+          return;
+        }
+
+        setSpeechState('speaking');
+        startWatchdog();
+      };
+
+      // Event: onend
+      utterance.onend = () => {
+        activeUtterancesRef.current.delete(utterance);
+
+        if (sessionId !== sessionIdRef.current || isStoppedRef.current || isPausedRef.current) {
+          return;
+        }
+
+        currentIndexRef.current = index + 1;
+
+        // CRITICAL FIX FOR CHROMIUM/EDGE/SAFARI:
+        // Do NOT call speechSynthesis.speak() synchronously inside onend!
+        // A brief 35ms pause allows the browser's audio hardware thread to cleanly finalize.
+        if (nextChunkTimerRef.current) clearTimeout(nextChunkTimerRef.current);
+        nextChunkTimerRef.current = setTimeout(() => {
+          playChunk(index + 1, sessionId);
+        }, 35);
+      };
+
+      // Event: onerror
+      utterance.onerror = (e) => {
+        activeUtterancesRef.current.delete(utterance);
+
+        if (sessionId !== sessionIdRef.current || isStoppedRef.current) {
+          return;
+        }
+
+        console.warn(`Speech synthesis chunk ${index + 1}/${totalChunks} error:`, e.error);
+
+        // If cancelled or interrupted because of a legitimate stop, return
+        if (e.error === 'canceled' || e.error === 'interrupted') {
+          if (isStoppedRef.current) return;
+        }
+
+        // Recover gracefully: attempt next chunk after brief delay so one character doesn't kill the speech
+        currentIndexRef.current = index + 1;
+        if (nextChunkTimerRef.current) clearTimeout(nextChunkTimerRef.current);
+        nextChunkTimerRef.current = setTimeout(() => {
+          playChunk(index + 1, sessionId);
+        }, 50);
+      };
+
+      // Ensure browser is unpaused before dispatching
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+
+      window.speechSynthesis.speak(utterance);
+    },
+    [startWatchdog, stopWatchdog]
+  );
+
+  // 6. Speak complete text from start to finish
   const speakText = useCallback(
     (rawText, messageId = null) => {
       if (!('speechSynthesis' in window)) return;
       if (!rawText || !rawText.trim()) return;
 
-      // Stop any active speech first
-      stopSpeech();
+      // Cancel any ongoing playback cleanly
+      isStoppedRef.current = true;
+      isPausedRef.current = false;
+      sessionIdRef.current += 1;
+      const currentSessionId = sessionIdRef.current;
 
+      clearAllTimers();
+
+      try {
+        window.speechSynthesis.cancel();
+      } catch (e) {}
+
+      activeUtterancesRef.current.clear();
+
+      // Clean Markdown into natural spoken sentences
       const cleanText = sanitizeForSpeech(rawText);
       if (!cleanText) return;
 
-      const sentenceChunks = splitIntoSentences(cleanText);
-      if (sentenceChunks.length === 0) return;
+      // Divide into sentence chunks
+      const chunks = splitIntoSentences(cleanText);
+      if (chunks.length === 0) return;
 
-      isCancelledRef.current = false;
-      queueRef.current = sentenceChunks;
+      chunksRef.current = chunks;
+      currentIndexRef.current = 0;
+      isStoppedRef.current = false;
+      isPausedRef.current = false;
+
       setCurrentSpeakingId(messageId);
       setSpeechState('speaking');
 
-      playNextInQueue();
+      // Schedule initial chunk on small delay (40ms) to allow cancel() to flush on browser thread
+      startDelayTimerRef.current = setTimeout(() => {
+        playChunk(0, currentSessionId);
+      }, 40);
     },
-    [stopSpeech, playNextInQueue]
+    [clearAllTimers, playChunk]
   );
 
-  // Toggle Voice Mode Enable/Disable
+  // 7. Pause speech playback
+  const pauseSpeech = useCallback(() => {
+    if (!('speechSynthesis' in window)) return;
+
+    if (speechState === 'speaking') {
+      isPausedRef.current = true;
+      stopWatchdog();
+
+      try {
+        window.speechSynthesis.pause();
+      } catch (e) {
+        console.warn('Speech pause error:', e);
+      }
+
+      setSpeechState('paused');
+    }
+  }, [speechState, stopWatchdog]);
+
+  // 8. Resume speech playback
+  const resumeSpeech = useCallback(() => {
+    if (!('speechSynthesis' in window)) return;
+
+    if (speechState === 'paused' || isPausedRef.current) {
+      isPausedRef.current = false;
+      isStoppedRef.current = false;
+      setSpeechState('speaking');
+      startWatchdog();
+
+      try {
+        window.speechSynthesis.resume();
+      } catch (e) {
+        console.warn('Speech resume error:', e);
+      }
+
+      // Safeguard: If the browser dropped the utterance during pause,
+      // restart seamlessly from the current chunk index
+      setTimeout(() => {
+        if (!window.speechSynthesis.speaking && chunksRef.current.length > 0) {
+          playChunk(currentIndexRef.current, sessionIdRef.current);
+        }
+      }, 100);
+    }
+  }, [speechState, startWatchdog, playChunk]);
+
+  // 9. Replay active or specified message from beginning
+  const replaySpeech = useCallback(
+    (rawText, messageId = null) => {
+      speakText(rawText, messageId);
+    },
+    [speakText]
+  );
+
+  // 10. Toggle Voice Mode Enable/Disable
   const toggleVoiceEnabled = useCallback(() => {
     setIsVoiceEnabled((prev) => {
       const nextVal = !prev;
@@ -255,7 +404,7 @@ export const VoiceProvider = ({ children }) => {
     });
   }, [stopSpeech]);
 
-  // Update Settings
+  // 11. Update Settings
   const updateVoiceSettings = useCallback((newSettings) => {
     setVoiceSettings((prev) => ({ ...prev, ...newSettings }));
   }, []);
@@ -263,11 +412,9 @@ export const VoiceProvider = ({ children }) => {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeech();
     };
-  }, []);
+  }, [stopSpeech]);
 
   return (
     <VoiceContext.Provider
@@ -288,6 +435,7 @@ export const VoiceProvider = ({ children }) => {
         pauseSpeech,
         resumeSpeech,
         stopSpeech,
+        replaySpeech,
       }}
     >
       {children}
@@ -296,4 +444,3 @@ export const VoiceProvider = ({ children }) => {
 };
 
 export const useVoice = () => useContext(VoiceContext);
-

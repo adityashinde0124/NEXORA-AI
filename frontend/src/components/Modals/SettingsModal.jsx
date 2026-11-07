@@ -42,6 +42,7 @@ export const SettingsModal = () => {
     updateVoiceSettings,
     isSpeaking,
     stopSpeech,
+    speakText,
   } = useVoice();
 
   if (!isSettingsOpen) return null;
@@ -101,15 +102,24 @@ export const SettingsModal = () => {
                   <Volume2 className="w-4 h-4 text-nexora-cyan" />
                   AI Voice Output (Text-To-Speech)
                 </span>
-                {isSpeaking && (
+                <div className="flex items-center gap-2">
                   <button
-                    onClick={stopSpeech}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-semibold border border-red-500/30"
+                    onClick={() => speakText("Hello! I am NEXORA AI. Your voice output is configured and ready to speak complete responses aloud.")}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded bg-nexora-cyan/10 hover:bg-nexora-cyan/20 text-nexora-cyan text-[11px] font-medium border border-nexora-cyan/30 transition"
                   >
-                    <Square className="w-3 h-3 fill-current" />
-                    <span>Stop Speech</span>
+                    <Play className="w-3 h-3" />
+                    <span>Test Voice</span>
                   </button>
-                )}
+                  {isSpeaking && (
+                    <button
+                      onClick={stopSpeech}
+                      className="flex items-center gap-1 px-2 py-1 rounded bg-red-500/20 text-red-300 text-[11px] font-semibold border border-red-500/30"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>Stop</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="p-4 rounded-xl bg-nexora-surface/70 border border-white/5 space-y-3.5 text-xs">

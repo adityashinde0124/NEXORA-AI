@@ -26,7 +26,12 @@ export const ChatProvider = ({ children }) => {
   const [isVoiceConvMode, setIsVoiceConvMode] = useState(false);
 
   const { isVoiceEnabled, speakText, stopSpeech } = useVoice();
+  const isVoiceEnabledRef = useRef(isVoiceEnabled);
   const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    isVoiceEnabledRef.current = isVoiceEnabled;
+  }, [isVoiceEnabled]);
 
   const showToast = useCallback((message, type = 'info') => {
     setActiveToast({ id: Date.now(), message, type });
@@ -138,6 +143,7 @@ export const ChatProvider = ({ children }) => {
     abortControllerRef.current = controller;
 
     const useSearch = options.enableWebSearch !== undefined ? options.enableWebSearch : isWebSearchEnabled;
+    let accumulatedResponseText = '';
 
     try {
       await api.streamChat({
@@ -157,6 +163,7 @@ export const ChatProvider = ({ children }) => {
           setSearchStatus(searchMeta);
         },
         onChunk: (chunk) => {
+          accumulatedResponseText += chunk;
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === modelMsgId
@@ -170,30 +177,29 @@ export const ChatProvider = ({ children }) => {
           setSearchStatus(null);
 
           // Update the message with sources and grounded flag
-          setMessages((prev) => {
-            const finalMessages = prev.map((msg) =>
+          setMessages((prev) =>
+            prev.map((msg) =>
               msg.id === modelMsgId
                 ? {
                     ...msg,
+                    content: accumulatedResponseText || msg.content,
                     sources: doneData.sources || [],
                     grounded: Boolean(doneData.grounded),
                     searchQueries: doneData.searchQueries || [],
                   }
                 : msg
-            );
-
-            // Auto-speak if voice is enabled
-            if (isVoiceEnabled) {
-              const completedMsg = finalMessages.find((m) => m.id === modelMsgId);
-              if (completedMsg && completedMsg.content) {
-                speakText(completedMsg.content, modelMsgId);
-              }
-            }
-
-            return finalMessages;
-          });
+            )
+          );
 
           loadConversations();
+
+          // Auto-speak complete response cleanly outside state updaters
+          if (isVoiceEnabledRef.current) {
+            const finalFullText = (accumulatedResponseText || '').trim();
+            if (finalFullText) {
+              speakText(finalFullText, modelMsgId);
+            }
+          }
         },
         onError: (err) => {
           setIsGenerating(false);
