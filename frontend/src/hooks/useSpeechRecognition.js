@@ -230,3 +230,4 @@ export const useSpeechRecognition = ({ onFinalTranscript, onError } = {}) => {
     toggleListening,
   };
 };
+

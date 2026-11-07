@@ -64,3 +64,4 @@ export const ShortcutsModal = ({ isOpen, onClose }) => {
     </AnimatePresence>
   );
 };
+

@@ -50,3 +50,4 @@ export const AudioWave = ({ isActive = false, color = 'bg-nexora-cyan', count = 
     </div>
   );
 };
+
