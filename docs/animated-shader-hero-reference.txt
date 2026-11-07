@@ -1,0 +1,46 @@
+# NEXORA AI - Animated WebGL2 Shader Hero Reference & Integration Guide
+
+This document specifies the technical implementation of the WebGL2 animated procedural shader system integrated into NEXORA AI.
+
+## Architecture
+
+1. Shader Source (`frontend/src/shaders/fluidNoiseShader.js`):
+   - Vertex Shader: GLSL 3.00 es full-screen quad (`position: vec2`)
+   - Fragment Shader: GLSL 3.00 es procedural simplex/perlin FBM noise with multi-tiered domain warping:
+     `vec2 q = vec2(fbm(p + vec2(0.0, 0.0) + vec2(t * 0.3, t * 0.2)), fbm(p + vec2(5.2, 1.3) + vec2(-t * 0.2, t * 0.35)));`
+     `vec2 r = vec2(fbm(p + 3.0 * q + vec2(1.7, 9.2) + vec2(t * 0.4, -t * 0.2)), fbm(p + 3.0 * q + vec2(8.3, 2.8) + vec2(-t * 0.25, t * 0.3)));`
+     `float f = fbm(p + 3.5 * r);`
+   - Pointer / Mouse reactive fluid distortion:
+     `float distToPointer = length(p - pointerPos);`
+     `float pointerInfluence = exp(-distToPointer * 3.2);`
+     `p += normalize(p - pointerPos + 0.001) * pointerInfluence * 0.35;`
+
+2. Custom Hook (`frontend/src/hooks/useShaderBackground.js`):
+   - WebGL2 context initialization (`canvas.getContext('webgl2')`)
+   - Shader compilation, linkage, and attribute/uniform location caching
+   - Full-screen quad VBO setup
+   - RequestAnimationFrame loop with interpolated pointer smoothing (lerp factor `0.06`)
+   - Device pixel ratio limiting (`Math.min(window.devicePixelRatio, 1.5)`) for constant 60fps performance
+   - Page Visibility API integration: pauses render loop when the browser tab is hidden to save GPU/battery
+   - WebGL Context Loss (`webglcontextlost` and `webglcontextrestored`) event listeners
+   - Full resource disposal on component unmount (buffers, programs, event listeners)
+
+3. Component Layer (`frontend/src/components/visual/AnimatedShaderBackground.jsx`):
+   - Adaptable color palette for NEXORA AI:
+     - Deep Black: #08090D
+     - Charcoal: #11131A
+     - Electric Violet: #9B6DFF
+     - Neon Purple: #7928CA
+     - Electric Cyan: #4DD9FF
+     - Electric Blue: #0070F3
+     - Soft Lavender: #D8B4FE
+   - Contextual Modes:
+     - Home View: Bold, fluid clouds (intensity: 0.85)
+     - Chat View: Subtle ambient background (intensity: 0.28) with dark translucent message contrast
+     - AI States:
+       - Idle: Serene breathing
+       - Listening: Reactive subtle amber-magenta pulse
+       - Thinking: Accelerated quantum cyan swirl
+       - Speaking: Harmonic violet-cyan audio expansion
+       - Searching: Electric cyan data sweep
+   - CSS ambient fallback when WebGL2 is unsupported or when reduced motion is preferred

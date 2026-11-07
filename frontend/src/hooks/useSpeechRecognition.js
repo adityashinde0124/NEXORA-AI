@@ -99,34 +99,32 @@ export const useSpeechRecognition = ({ onFinalTranscript, onError } = {}) => {
       recognition.onresult = (event) => {
         if (sessionIdRef.current !== currentSessionId) return;
 
-        let sessionInterim = '';
+        let accumulatedFinal = '';
+        let accumulatedInterim = '';
 
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        // Deterministic scan of all results returned by browser Web Speech API
+        for (let i = 0; i < event.results.length; i++) {
           const result = event.results[i];
-          const transcript = result[0]?.transcript || '';
+          const text = result[0]?.transcript || '';
 
           if (result.isFinal) {
-            // Commit final recognized words exactly once
-            const cleanFinal = transcript.trim();
-            if (cleanFinal) {
-              if (finalTranscriptRef.current) {
-                finalTranscriptRef.current += ' ' + cleanFinal;
-              } else {
-                finalTranscriptRef.current = cleanFinal;
-              }
+            const clean = text.trim();
+            if (clean) {
+              accumulatedFinal += (accumulatedFinal ? ' ' : '') + clean;
             }
           } else {
-            sessionInterim += transcript;
+            accumulatedInterim += text;
           }
         }
 
-        setInterimText(sessionInterim);
+        finalTranscriptRef.current = accumulatedFinal;
+        setInterimText(accumulatedInterim);
 
-        // Notify callback of incremental verified transcript
+        // Notify callback of verified deterministic transcript
         if (onFinalTranscript) {
           onFinalTranscript({
-            final: finalTranscriptRef.current,
-            interim: sessionInterim,
+            final: accumulatedFinal,
+            interim: accumulatedInterim,
           });
         }
       };
@@ -140,7 +138,7 @@ export const useSpeechRecognition = ({ onFinalTranscript, onError } = {}) => {
         switch (event.error) {
           case 'not-allowed':
           case 'permission-denied':
-            readableError = 'Microphone permission denied. Please allow microphone access in your browser.';
+            readableError = 'Microphone permission denied. Please allow microphone access in your browser address bar.';
             break;
           case 'no-speech':
             readableError = 'No speech detected. Please speak into your microphone.';
@@ -152,7 +150,6 @@ export const useSpeechRecognition = ({ onFinalTranscript, onError } = {}) => {
             readableError = 'Microphone hardware unavailable or disconnected.';
             break;
           case 'aborted':
-            // If user explicitly stopped, not an error
             if (userStoppedRef.current) return;
             readableError = 'Speech recognition was stopped.';
             break;
@@ -172,7 +169,6 @@ export const useSpeechRecognition = ({ onFinalTranscript, onError } = {}) => {
         setInterimText('');
         setStatus('stopped');
 
-        // Deliver final accumulated transcript on end
         if (onFinalTranscript && finalTranscriptRef.current) {
           onFinalTranscript({
             final: finalTranscriptRef.current,
@@ -230,4 +226,3 @@ export const useSpeechRecognition = ({ onFinalTranscript, onError } = {}) => {
     toggleListening,
   };
 };
-

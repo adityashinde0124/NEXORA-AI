@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useChat } from './context/ChatContext.jsx';
 import { IntroLoader } from './components/Common/IntroLoader.jsx';
-import { AmbientBackground } from './components/Common/AmbientBackground.jsx';
+import { AnimatedShaderBackground } from './components/visual/AnimatedShaderBackground.jsx';
 import { Sidebar } from './components/Sidebar/Sidebar.jsx';
 import { ChatHeader } from './components/Chat/ChatHeader.jsx';
 import { SettingsModal } from './components/Modals/SettingsModal.jsx';
@@ -22,8 +22,8 @@ export default function App() {
       {/* 1. Cinematic Initial Intro Loader */}
       {!hasLoaded && <IntroLoader onComplete={() => setHasLoaded(true)} />}
 
-      {/* 2. Ambient Particles & Cosmic Glow */}
-      <AmbientBackground />
+      {/* 2. WebGL2 Procedural Animated Shader Background */}
+      <AnimatedShaderBackground isChatActive={isChatActive} />
 
       {/* 3. Left Navigation Sidebar */}
       <Sidebar />
