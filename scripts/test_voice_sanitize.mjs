@@ -98,3 +98,4 @@ console.log(mdSanitized);
 const mdChunks = splitIntoSentences(mdSanitized);
 console.log('\nMD Chunks count:', mdChunks.length);
 mdChunks.forEach((chunk, i) => console.log(`  [Chunk ${i+1}]: "${chunk}"`));
+
